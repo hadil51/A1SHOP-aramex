@@ -13,15 +13,21 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload --port 8000
 ```
 
-Uses SQLite by default (`aramex.db`). For Supabase Postgres, set in `.env`:
+Uses SQLite by default (`aramex.db`). For **Supabase Postgres**:
+
+1. Run `database/schema.sql` in the Supabase SQL editor
+2. Create a Storage bucket named `pdfs` (or let the app create it on startup)
+3. Copy `backend/.env.example` → `backend/.env` and set:
 
 ```
-DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/db
-SUPABASE_URL=https://xxx.supabase.co
-SUPABASE_KEY=your-service-key
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_KEY=your-service-role-key
+DATABASE_URL=postgresql+psycopg://postgres.your-ref:YOUR_DB_PASSWORD@aws-0-region.pooler.supabase.com:6543/postgres
 ```
 
-Run `database/schema.sql` in Supabase SQL editor.
+Get your DB password from Supabase → **Project Settings → Database**.
+
+Verify Supabase connectivity: `python scripts/test_supabase.py`
 
 ### 2. Frontend
 

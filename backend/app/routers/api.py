@@ -26,6 +26,7 @@ from ..schemas import (
     PaymentAdviceUploadResponse,
     PaymentLinePreview,
     ReconciliationSummary,
+    ShipmentDeliveryUpdate,
     ShipmentPriceUpdate,
     ShipmentResponse,
 )
@@ -33,6 +34,41 @@ from ..services.reconciliation import derive_shipment_status, match_payment_line
 from ..services.storage import store_pdf
 
 router = APIRouter()
+
+PAID_STATUSES = {"PAID", "PAID_VARIANCE", "PAID_DUPLICATE_FLAG"}
+
+DELIVERY_LABELS = {
+    "delivered": "Delivered",
+    "returned_refused": "Returned / Refused",
+}
+
+
+def _delivery_label(delivery_status: str | None) -> str | None:
+    if delivery_status is None:
+        return None
+    return DELIVERY_LABELS.get(delivery_status, delivery_status)
+
+
+def _build_shipment_response(shipment: Shipment) -> ShipmentResponse:
+    status_val, paid, variance, price_missing = derive_shipment_status(shipment, shipment.payment_lines)
+    payment_line = next((pl for pl in shipment.payment_lines if pl.line_type == "shipment_payment"), None)
+    return ShipmentResponse(
+        id=shipment.id,
+        shipment_no=shipment.shipment_no,
+        receiver_name=shipment.receiver_name,
+        destination_city=shipment.destination_city,
+        price_dinars=decimal_to_str(to_decimal(str(shipment.price_dinars))) if shipment.price_dinars is not None else None,
+        paid_amount=decimal_to_str(paid) if paid is not None else None,
+        variance=decimal_to_str(variance) if variance is not None else None,
+        status=status_val,
+        delivery_status=shipment.delivery_status,
+        delivery_status_label=_delivery_label(shipment.delivery_status),
+        payment_date=payment_line.payment_date if payment_line else None,
+        payment_advice_id=payment_line.payment_advice_id if payment_line else None,
+        manifest_ext_id=shipment.manifest.manifest_ext_id if shipment.manifest else None,
+        manifest_date=shipment.manifest.manifest_date if shipment.manifest else None,
+        price_missing=price_missing,
+    )
 
 
 def _manifest_preview(parsed, rejected_rows=None) -> ManifestPreviewResponse:
@@ -241,27 +277,10 @@ async def list_shipments(
 
     responses: list[ShipmentResponse] = []
     for s in shipments:
-        status_val, paid, variance, price_missing = derive_shipment_status(s, s.payment_lines)
-        payment_line = next((pl for pl in s.payment_lines if pl.line_type == "shipment_payment"), None)
-        if status and status_val != status:
+        response = _build_shipment_response(s)
+        if status and response.status != status:
             continue
-        responses.append(
-            ShipmentResponse(
-                id=s.id,
-                shipment_no=s.shipment_no,
-                receiver_name=s.receiver_name,
-                destination_city=s.destination_city,
-                price_dinars=decimal_to_str(to_decimal(str(s.price_dinars))) if s.price_dinars is not None else None,
-                paid_amount=decimal_to_str(paid) if paid is not None else None,
-                variance=decimal_to_str(variance) if variance is not None else None,
-                status=status_val,
-                payment_date=payment_line.payment_date if payment_line else None,
-                payment_advice_id=payment_line.payment_advice_id if payment_line else None,
-                manifest_ext_id=s.manifest.manifest_ext_id if s.manifest else None,
-                manifest_date=s.manifest.manifest_date if s.manifest else None,
-                price_missing=price_missing,
-            )
-        )
+        responses.append(response)
     return responses
 
 
@@ -284,23 +303,29 @@ async def update_shipment_price(
     await db.commit()
     await db.refresh(shipment)
 
-    status_val, paid, variance, price_missing = derive_shipment_status(shipment, shipment.payment_lines)
-    payment_line = next((pl for pl in shipment.payment_lines if pl.line_type == "shipment_payment"), None)
-    return ShipmentResponse(
-        id=shipment.id,
-        shipment_no=shipment.shipment_no,
-        receiver_name=shipment.receiver_name,
-        destination_city=shipment.destination_city,
-        price_dinars=decimal_to_str(to_decimal(str(shipment.price_dinars))),
-        paid_amount=decimal_to_str(paid) if paid is not None else None,
-        variance=decimal_to_str(variance) if variance is not None else None,
-        status=status_val,
-        payment_date=payment_line.payment_date if payment_line else None,
-        payment_advice_id=payment_line.payment_advice_id if payment_line else None,
-        manifest_ext_id=shipment.manifest.manifest_ext_id if shipment.manifest else None,
-        manifest_date=shipment.manifest.manifest_date if shipment.manifest else None,
-        price_missing=price_missing,
+    return _build_shipment_response(shipment)
+
+
+@router.patch("/shipments/{shipment_id}/delivery-status", response_model=ShipmentResponse)
+async def update_shipment_delivery_status(
+    shipment_id: UUID,
+    body: ShipmentDeliveryUpdate,
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(
+        select(Shipment)
+        .where(Shipment.id == shipment_id)
+        .options(selectinload(Shipment.manifest), selectinload(Shipment.payment_lines))
     )
+    shipment = result.scalar_one_or_none()
+    if not shipment:
+        raise HTTPException(status_code=404, detail="Shipment not found")
+
+    shipment.delivery_status = body.delivery_status
+    await db.commit()
+    await db.refresh(shipment)
+
+    return _build_shipment_response(shipment)
 
 
 @router.get("/reconciliation/summary", response_model=ReconciliationSummary)
@@ -310,22 +335,24 @@ async def reconciliation_summary(db: AsyncSession = Depends(get_db)):
     )
     shipments = ship_result.scalars().unique().all()
 
-    paid_count = pending_count = 0
+    paid_count = pending_count = returned_count = 0
     total_expected = Decimal("0")
     total_received = Decimal("0")
     variance_total = Decimal("0")
 
     for s in shipments:
-        status_val, paid, variance, price_missing = derive_shipment_status(s, s.payment_lines)
+        status_val, paid, variance, _price_missing = derive_shipment_status(s, s.payment_lines)
         if status_val == "PENDING":
             pending_count += 1
-        else:
+        elif status_val == "RETURNED_NO_PAYMENT":
+            returned_count += 1
+        elif status_val in PAID_STATUSES:
             paid_count += 1
             if paid is not None:
                 total_received += paid
-        if s.price_dinars is not None:
+        if s.delivery_status != "returned_refused" and s.price_dinars is not None:
             total_expected += to_decimal(str(s.price_dinars))
-        if variance is not None:
+        if variance is not None and status_val in PAID_STATUSES:
             variance_total += variance
 
     orphan_result = await db.execute(
@@ -343,6 +370,7 @@ async def reconciliation_summary(db: AsyncSession = Depends(get_db)):
         total_shipments=len(shipments),
         paid_count=paid_count,
         pending_count=pending_count,
+        returned_count=returned_count,
         total_expected=decimal_to_str(total_expected),
         total_received=decimal_to_str(total_received),
         variance_total=decimal_to_str(variance_total),
@@ -489,6 +517,38 @@ async def get_alerts(db: AsyncSession) -> list[AlertItem]:
                 created_at=a.uploaded_at,
                 reviewed=key in reviewed_keys,
                 metadata={"advice_id": str(a.id)},
+            )
+        )
+
+    returned_result = await db.execute(
+        select(Shipment)
+        .where(Shipment.delivery_status == "returned_refused")
+        .options(selectinload(Shipment.payment_lines))
+    )
+    for shipment in returned_result.scalars().unique().all():
+        payment_line = next(
+            (pl for pl in shipment.payment_lines if pl.line_type == "shipment_payment"),
+            None,
+        )
+        if not payment_line:
+            continue
+        key = f"returned_paid:{shipment.id}"
+        alerts.append(
+            AlertItem(
+                id=key,
+                alert_type="returned_paid",
+                severity="error",
+                message=(
+                    f"Shipment {shipment.shipment_no} marked returned but received payment "
+                    f"{decimal_to_str(to_decimal(str(payment_line.invoice_amount)))} TND — please verify manually."
+                ),
+                created_at=payment_line.created_at,
+                reviewed=key in reviewed_keys,
+                metadata={
+                    "shipment_id": str(shipment.id),
+                    "shipment_no": shipment.shipment_no,
+                    "amount": str(payment_line.invoice_amount),
+                },
             )
         )
 

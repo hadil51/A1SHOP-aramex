@@ -1,5 +1,6 @@
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -73,6 +74,10 @@ class ShipmentPriceUpdate(BaseModel):
     price_dinars: str
 
 
+class ShipmentDeliveryUpdate(BaseModel):
+    delivery_status: Literal["delivered", "returned_refused"] | None
+
+
 class ShipmentResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -84,6 +89,8 @@ class ShipmentResponse(BaseModel):
     paid_amount: str | None
     variance: str | None
     status: str
+    delivery_status: str | None
+    delivery_status_label: str | None
     payment_date: date | None
     payment_advice_id: UUID | None
     manifest_ext_id: str | None
@@ -95,6 +102,7 @@ class ReconciliationSummary(BaseModel):
     total_shipments: int
     paid_count: int
     pending_count: int
+    returned_count: int
     total_expected: str
     total_received: str
     variance_total: str

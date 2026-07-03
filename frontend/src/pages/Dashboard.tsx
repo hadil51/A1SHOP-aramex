@@ -26,6 +26,7 @@ export default function Dashboard() {
           <KpiCard label="Total Shipments" value={summary.total_shipments} />
           <KpiCard label="Paid" value={summary.paid_count} accent="text-emerald-400" />
           <KpiCard label="Pending" value={summary.pending_count} accent="text-slate-400" />
+          <KpiCard label="Returned" value={summary.returned_count} accent="text-violet-400" />
           <KpiCard
             label="Active Alerts"
             value={summary.alert_count}

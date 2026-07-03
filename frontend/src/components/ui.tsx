@@ -3,13 +3,19 @@ const STATUS_COLORS: Record<string, string> = {
   PENDING: "bg-slate-500/20 text-slate-300 border-slate-500/30",
   PAID_VARIANCE: "bg-amber-500/20 text-amber-300 border-amber-500/30",
   PAID_DUPLICATE_FLAG: "bg-red-500/20 text-red-300 border-red-500/30",
+  RETURNED_NO_PAYMENT: "bg-violet-500/20 text-violet-300 border-violet-500/30",
+};
+
+const STATUS_LABELS: Record<string, string> = {
+  RETURNED_NO_PAYMENT: "Returned — No Payment Expected",
 };
 
 export function StatusBadge({ status }: { status: string }) {
   const cls = STATUS_COLORS[status] || STATUS_COLORS.PENDING;
+  const label = STATUS_LABELS[status] || status.replace(/_/g, " ");
   return (
     <span className={`inline-flex px-2 py-0.5 rounded border text-xs font-medium ${cls}`}>
-      {status.replace(/_/g, " ")}
+      {label}
     </span>
   );
 }

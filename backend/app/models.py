@@ -39,6 +39,7 @@ class Shipment(Base):
     weight_kg: Mapped[float | None] = mapped_column(Numeric(10, 3))
     pcs: Mapped[int | None] = mapped_column(Integer)
     price_dinars: Mapped[float | None] = mapped_column(Numeric(12, 3))
+    delivery_status: Mapped[str | None] = mapped_column(String)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     manifest: Mapped["Manifest"] = relationship(back_populates="shipments")

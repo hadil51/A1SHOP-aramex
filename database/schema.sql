@@ -25,6 +25,7 @@ create table if not exists shipments (
   weight_kg numeric(10,3),
   pcs int,
   price_dinars numeric(12,3),
+  delivery_status text check (delivery_status in ('delivered', 'returned_refused')),
   created_at timestamptz not null default now()
 );
 

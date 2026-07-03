@@ -73,6 +73,21 @@ export async function updateShipmentPrice(id: string, price_dinars: string) {
   });
 }
 
+export async function updateShipmentDelivery(
+  id: string,
+  delivery_status: "delivered" | "returned_refused" | null
+) {
+  return request(`/shipments/${id}/delivery-status`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ delivery_status }),
+  });
+}
+
+export function aramexTrackingUrl(shipmentNo: string) {
+  return `https://www.aramex.com/track/results?ShipmentNumber=${shipmentNo}`;
+}
+
 export async function getSummary(): Promise<Summary> {
   return request("/reconciliation/summary");
 }
@@ -114,6 +129,8 @@ export type Shipment = {
   paid_amount: string | null;
   variance: string | null;
   status: string;
+  delivery_status: string | null;
+  delivery_status_label: string | null;
   payment_date: string | null;
   payment_advice_id: string | null;
   manifest_ext_id: string | null;
@@ -125,6 +142,7 @@ export type Summary = {
   total_shipments: number;
   paid_count: number;
   pending_count: number;
+  returned_count: number;
   total_expected: string;
   total_received: string;
   variance_total: string;

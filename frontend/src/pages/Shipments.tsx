@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { getShipments, updateShipmentPrice, type Shipment } from "../api";
+import {
+  aramexTrackingUrl,
+  getShipments,
+  updateShipmentDelivery,
+  updateShipmentPrice,
+  type Shipment,
+} from "../api";
 import { StatusBadge, formatTnd } from "../components/ui";
 
 export default function Shipments() {
@@ -22,6 +28,13 @@ export default function Shipments() {
     load();
   }
 
+  async function saveDelivery(id: string, value: string) {
+    const delivery_status =
+      value === "" ? null : (value as "delivered" | "returned_refused");
+    await updateShipmentDelivery(id, delivery_status);
+    load();
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-4">
@@ -39,6 +52,7 @@ export default function Shipments() {
           <option value="PAID">Paid</option>
           <option value="PAID_VARIANCE">Paid Variance</option>
           <option value="PAID_DUPLICATE_FLAG">Duplicate Flag</option>
+          <option value="RETURNED_NO_PAYMENT">Returned — No Payment Expected</option>
         </select>
       </div>
 
@@ -48,6 +62,7 @@ export default function Shipments() {
             <tr>
               <th className="px-4 py-3">Shipment No</th>
               <th className="px-4 py-3">Destination</th>
+              <th className="px-4 py-3">Delivery</th>
               <th className="px-4 py-3">Price</th>
               <th className="px-4 py-3">Paid</th>
               <th className="px-4 py-3">Variance</th>
@@ -59,8 +74,32 @@ export default function Shipments() {
           <tbody>
             {shipments.map((s) => (
               <tr key={s.id} className="border-t border-slate-800 hover:bg-slate-900/40">
-                <td className="px-4 py-3 font-mono tabular-nums">{s.shipment_no}</td>
+                <td className="px-4 py-3">
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono tabular-nums">{s.shipment_no}</span>
+                    <a
+                      href={aramexTrackingUrl(s.shipment_no)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="text-slate-500 hover:text-emerald-400 text-xs"
+                      title="Track on Aramex"
+                    >
+                      ↗
+                    </a>
+                  </div>
+                </td>
                 <td className="px-4 py-3">{s.destination_city}</td>
+                <td className="px-4 py-3">
+                  <select
+                    value={s.delivery_status || ""}
+                    onChange={(e) => saveDelivery(s.id, e.target.value)}
+                    className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-xs min-w-[9rem]"
+                  >
+                    <option value="">Not checked</option>
+                    <option value="delivered">Delivered</option>
+                    <option value="returned_refused">Returned / Refused</option>
+                  </select>
+                </td>
                 <td className="px-4 py-3 tabular-nums">
                   {editing === s.id ? (
                     <div className="flex gap-1">
@@ -91,7 +130,7 @@ export default function Shipments() {
                 <td className="px-4 py-3 tabular-nums text-amber-400">{formatTnd(s.variance)}</td>
                 <td className="px-4 py-3">
                   <StatusBadge status={s.status} />
-                  {s.price_missing && s.status !== "PENDING" && (
+                  {s.price_missing && s.status !== "PENDING" && s.status !== "RETURNED_NO_PAYMENT" && (
                     <span className="block text-xs text-slate-500 mt-1">price not set</span>
                   )}
                 </td>
@@ -109,7 +148,7 @@ export default function Shipments() {
             ))}
             {shipments.length === 0 && (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-slate-500">
+                <td colSpan={9} className="px-4 py-8 text-center text-slate-500">
                   No shipments yet — upload a manifest to get started.
                 </td>
               </tr>

@@ -86,6 +86,10 @@ def derive_shipment_status(
 ) -> tuple[str, Decimal | None, Decimal | None, bool]:
     """Returns (status, paid_amount, variance, price_missing)."""
     price_missing = shipment.price_dinars is None
+
+    if shipment.delivery_status == "returned_refused":
+        return "RETURNED_NO_PAYMENT", None, None, price_missing
+
     active_lines = [pl for pl in payment_lines if pl.line_type == "shipment_payment"]
 
     if not active_lines:
